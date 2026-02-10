@@ -1,26 +1,10 @@
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { notFound, redirect } from 'next/navigation'
-import Link from 'next/link'
-import {
-  Plus,
-  Edit,
-  Calendar,
-  User,
-  Settings,
-  CheckCircle2,
-  Clock,
-  AlertCircle,
-  Layout,
-  ChevronRight
-} from 'lucide-react'
-import { format } from 'date-fns'
-import TaskList from '@/components/TaskList'
-import InviteProjectMemberModal from '@/components/projects/InviteProjectMemberModal'
-import CreateTeamButton from '@/components/teams/CreateTeamButton'
+import { Activity, Zap, Users, Target, AlertCircle, Clock } from 'lucide-react'
 import ProjectActions from '@/components/projects/ProjectActions'
 
-export default async function ProjectDetailPage({
-  params,
+export default async function ProjectOverviewPage({
+  params
 }: {
   params: { id: string }
 }) {
@@ -34,188 +18,147 @@ export default async function ProjectDetailPage({
     redirect('/login')
   }
 
-  // Fetch project membership first to verify access
-  const { data: membership } = await supabase
-    .from('project_members')
-    .select('role')
-    .eq('project_id', id)
-    .eq('user_id', user.id)
-    .single()
-
-  if (!membership) {
-    // Check if the user is the owner (fallback for migration)
-    const { data: projectCheck } = await supabase
-      .from('projects')
-      .select('owner_id')
-      .eq('id', id)
-      .single()
-
-    if (projectCheck?.owner_id !== user.id) {
-      notFound()
-    }
-  }
-
+  // Fetch project stats
   const { data: project } = await supabase
     .from('projects')
     .select('*')
     .eq('id', id)
     .single()
 
-  if (!project) {
-    notFound()
-  }
+  if (!project) notFound()
 
   const { data: tasks } = await supabase
     .from('tasks')
-    .select(`
-      *,
-      assignee:assigned_to (
-        id,
-        full_name,
-        email
-      )
-    `)
+    .select('status, priority, due_date')
     .eq('project_id', id)
-    .order('created_at', { ascending: false })
 
-  // Fetch project members for the sidebar
-  const { data: members, count: memberCount } = await supabase
+  const { data: teams } = await supabase
+    .from('teams')
+    .select('id')
+    .eq('project_id', id)
+
+  const { data: members } = await supabase
     .from('project_members')
+    .select('id')
+    .eq('project_id', id)
+
+  // Fetch team progress
+  const { data: teamsWithProgress } = await supabase
+    .from('teams')
     .select(`
       id,
-      user:user_id (
-        id,
-        full_name,
-        email,
-        avatar_url
-      )
-    `, { count: 'exact' })
+      name,
+      tasks:tasks(id, status)
+    `)
     .eq('project_id', id)
-    .limit(5)
 
-  const taskStats = {
-    total: tasks?.length || 0,
-    completed: tasks?.filter(t => t.status === 'completed').length || 0,
-    inProgress: tasks?.filter(t => t.status === 'in_progress').length || 0,
-    pending: tasks?.filter(t => t.status === 'pending').length || 0,
-  }
+  const teamsFormatted = teamsWithProgress?.map(team => {
+    const teamTasks = team.tasks as any[]
+    const teamTotal = teamTasks.length
+    const teamCompleted = teamTasks.filter(t => t.status === 'completed').length
+    const teamProgress = teamTotal > 0 ? Math.round((teamCompleted / teamTotal) * 100) : 0
+    return { name: team.name, progress: teamProgress }
+  }) || []
 
-  const canEdit = membership?.role === 'admin' || project.owner_id === user.id
+  const totalTasks = tasks?.length || 0
+  const completedTasks = tasks?.filter(t => t.status === 'completed').length || 0
+  const overdueTasks = tasks?.filter(t => {
+    if (t.status === 'completed') return false
+    if (!t.due_date) return false
+    return new Date(t.due_date) < new Date()
+  }).length || 0
+
+  const healthScore = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0
+  const status = healthScore > 60 ? 'On Track' : healthScore > 30 ? 'At Risk' : 'Off Track'
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500">
-      {/* Project Header */}
-      <section className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-slate-50">{project.name}</h1>
-          <p className="mt-2 text-gray-500 dark:text-slate-500 max-w-2xl">{project.description || 'No description provided for this project.'}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {canEdit && (
-            <>
-              <CreateTeamButton initialProjectId={id} />
-              <InviteProjectMemberModal projectId={id} />
-              <Link
-                href={`/projects/${id}/settings`}
-                className="p-3 text-gray-400 dark:text-slate-500 hover:text-gray-600 dark:hover:text-slate-300 border border-gray-100 dark:border-slate-800/50 rounded-xl hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-all shadow-sm"
-                title="Project Settings"
-              >
-                <Settings size={20} />
-              </Link>
-            </>
-          )}
-          <ProjectActions projectId={id} />
-        </div>
-      </section>
-
-      {/* Quick Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {[
-          { label: 'Total Tasks', value: taskStats.total, icon: Layout, color: 'text-indigo-500 dark:text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-500/10' },
-          { label: 'Completed', value: taskStats.completed, icon: CheckCircle2, color: 'text-green-500 dark:text-green-400', bg: 'bg-green-50 dark:bg-green-500/10' },
-          { label: 'In Progress', value: taskStats.inProgress, icon: Clock, color: 'text-yellow-500 dark:text-yellow-400', bg: 'bg-yellow-50 dark:bg-yellow-500/10' },
-          { label: 'Pending', value: taskStats.pending, icon: AlertCircle, color: 'text-red-500 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-500/10' },
-        ].map((stat, i) => (
-          <div key={i} className="bg-white dark:bg-slate-900/40 p-6 rounded-3xl border border-gray-100 dark:border-slate-800/50 shadow-sm flex items-center gap-4 backdrop-blur-xl">
-            <div className={`w-12 h-12 rounded-2xl ${stat.bg} ${stat.color} flex items-center justify-center`}>
-              <stat.icon size={24} />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-gray-400 dark:text-slate-500">{stat.label}</p>
-              <h3 className="text-2xl font-bold text-gray-900 dark:text-slate-50">{stat.value}</h3>
-            </div>
+    <div className="space-y-12 animate-in fade-in duration-700 pb-32">
+      {/* Header Summary */}
+      <div className="flex flex-col gap-2">
+        <h2 className="text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.3em]">Overview</h2>
+        <div className="h-px bg-gray-100 dark:bg-slate-800/50 w-full" />
+        <div className="flex items-center justify-between mt-4">
+          <div>
+            <span className="text-sm font-bold text-gray-400 dark:text-slate-500">Project Status: </span>
+            <span className="text-sm font-black text-emerald-500 uppercase tracking-widest">{status} ({healthScore}%)</span>
           </div>
-        ))}
+          <div>
+            <span className="text-sm font-bold text-gray-400 dark:text-slate-500">Timeline: </span>
+            <span className="text-sm font-black text-gray-900 dark:text-slate-50 uppercase tracking-widest">Jan 5 → Mar 30</span>
+          </div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Task List Section */}
-        <section className="lg:col-span-2 bg-white dark:bg-slate-900/40 rounded-3xl border border-gray-100 dark:border-slate-800/50 shadow-sm overflow-hidden flex flex-col backdrop-blur-xl">
-          <div className="p-6 border-b border-gray-50 dark:border-slate-800/50 flex items-center justify-between">
-            <h2 className="text-xl font-bold text-gray-900 dark:text-slate-50">Recent Tasks</h2>
-            <Link href={`/projects/${id}/tasks`} className="text-sm font-semibold text-[#6366f1] hover:text-[#5558e3] flex items-center gap-1">
-              View All <ChevronRight size={14} />
-            </Link>
-          </div>
-          <div className="p-6">
-            <TaskList tasks={tasks?.slice(0, 5) || []} />
-          </div>
-        </section>
 
-        {/* Project Details Sidebar */}
-        <div className="space-y-8">
-          <section className="bg-white dark:bg-slate-900/40 p-6 rounded-3xl border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl">
-            <h2 className="text-lg font-bold text-gray-900 dark:text-slate-50 mb-6">Project Info</h2>
-            <dl className="space-y-4">
-              <div className="flex items-center justify-between">
-                <dt className="text-sm text-gray-400 flex items-center gap-2">
-                  <Calendar size={16} /> Created at
-                </dt>
-                <dd className="text-sm font-semibold text-gray-900 dark:text-slate-300">
-                  {format(new Date(project.created_at), 'MMM dd, yyyy')}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between">
-                <dt className="text-sm text-gray-400 flex items-center gap-2">
-                  <Layout size={16} /> Status
-                </dt>
-                <dd>
-                  <span className="px-3 py-1 bg-green-50 dark:bg-green-500/10 text-green-600 dark:text-green-400 rounded-full text-xs font-bold uppercase tracking-wider">
-                    {project.status}
-                  </span>
-                </dd>
-              </div>
-            </dl>
-          </section>
 
-          <section className="bg-white dark:bg-slate-900/40 p-6 rounded-3xl border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-slate-50">Top Members</h2>
-              <Link href={`/projects/${id}/teams`} className="text-xs font-semibold text-[#6366f1]">See All</Link>
-            </div>
-            <div className="flex -space-x-3 overflow-hidden">
-              {members?.map((member: any) => {
-                const u = member.user
-                return (
-                  <div key={member.id} className="inline-block h-10 w-10 rounded-full ring-4 ring-white dark:ring-slate-900 bg-gray-100 dark:bg-slate-800 flex items-center justify-center text-xs font-bold text-gray-500 dark:text-slate-400 border border-gray-100 dark:border-slate-700 overflow-hidden" title={u.full_name}>
-                    {u.avatar_url ? (
-                      <img src={u.avatar_url} className="w-full h-full object-cover" />
-                    ) : (
-                      u.full_name?.[0] || u.email?.[0]
-                    )}
-                  </div>
-                )
-              })}
-              {memberCount && memberCount > 5 && (
-                <div className="inline-block h-10 w-10 rounded-full ring-4 ring-white dark:ring-slate-900 bg-gray-50 dark:bg-slate-800 flex items-center justify-center text-xs font-bold text-[#6366f1] border border-gray-100 dark:border-slate-700">
-                  +{memberCount - 5}
+      {/* KPI Section */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div className="bg-white dark:bg-slate-900/40 p-10 rounded-[40px] border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl group hover:border-[#6366f1]/20 transition-all">
+          <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-4">Total Deliverables</p>
+          <h3 className="text-[48px] font-black text-gray-900 dark:text-slate-50 tracking-tightest leading-none">{totalTasks}</h3>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900/40 p-10 rounded-[40px] border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl group hover:border-emerald-500/20 transition-all">
+          <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-4">Completed</p>
+          <h3 className="text-[48px] font-black text-emerald-500 tracking-tightest leading-none">{completedTasks}</h3>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900/40 p-10 rounded-[40px] border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl group hover:border-red-500/20 transition-all">
+          <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-4">Overdue / Risks</p>
+          <h3 className="text-[48px] font-black text-red-500 tracking-tightest leading-none">{overdueTasks}</h3>
+        </div>
+      </div>
+
+      {/* Team Progress & Strategy */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div className="bg-white dark:bg-slate-900/40 p-10 rounded-[50px] border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl">
+          <h3 className="text-[14px] font-black text-gray-900 dark:text-slate-50 uppercase tracking-[0.2em] mb-10">Team Progress</h3>
+          <div className="space-y-10">
+            {teamsFormatted.length > 0 ? teamsFormatted.map((t: any) => (
+              <div key={t.name} className="space-y-3">
+                <div className="flex justify-between text-[10px] font-black uppercase tracking-widest text-gray-500">
+                  <span>{t.name}</span>
+                  <span>{t.progress}%</span>
                 </div>
-              )}
-            </div>
-          </section>
+                <div className="w-full h-3 bg-gray-50 dark:bg-slate-800 rounded-full overflow-hidden flex">
+                  <div
+                    className="bg-[#6366f1] h-full transition-all duration-1000"
+                    style={{ width: `${t.progress}%` }}
+                  />
+                  <div className="text-[8px] font-black text-gray-300 dark:text-slate-600 flex items-center px-4 uppercase tracking-tighter">
+                    {'█'.repeat(Math.floor(t.progress / 10))}{'░'.repeat(10 - Math.floor(t.progress / 10))}
+                  </div>
+                </div>
+              </div>
+            )) : (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <div className="w-12 h-12 bg-gray-50 dark:bg-slate-800 rounded-2xl flex items-center justify-center text-gray-300 mb-4">
+                  <Users size={24} />
+                </div>
+                <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">No Active Teams</p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-8 flex flex-col justify-between">
+          <div className="bg-[#6366f1] p-12 rounded-[50px] shadow-xl shadow-indigo-600/20 text-white">
+            <h3 className="text-[14px] font-black text-white/60 uppercase tracking-[0.2em] mb-6">Executive Insight</h3>
+            <p className="text-[18px] font-black uppercase tracking-tightest leading-tight">
+              The project is maintaining a <span className="text-white/40">{healthScore}%</span> health score.
+              {overdueTasks > 0 ? ` Action required on ${overdueTasks} critical delays.` : ' Execution is proceeding within established parameters.'}
+            </p>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900/40 p-10 rounded-[40px] border border-gray-100 dark:border-slate-800/50 shadow-sm">
+            <h3 className="text-[14px] font-black text-gray-900 dark:text-slate-50 uppercase tracking-[0.2em] mb-8 text-center">Quick Actions</h3>
+            <ProjectActions
+              projectId={id}
+              isAdmin={project.owner_id === user.id}
+            />
+          </div>
         </div>
       </div>
-    </div>
+    </div >
   )
 }
-

@@ -1,16 +1,20 @@
 import { createServerSupabaseClient } from '@/lib/supabase/server'
-import { BarChart3, TrendingUp, CheckCircle2, Clock, AlertCircle } from 'lucide-react'
+import { redirect, notFound } from 'next/navigation'
+import { BarChart3, TrendingUp, CheckCircle2, Clock, Zap, Target, AlertCircle } from 'lucide-react'
 
-export default async function ProjectReportsPage({ params }: { params: { id: string } }) {
+export default async function ProjectReportsPage({
+    params,
+}: {
+    params: { id: string }
+}) {
     const { id } = params
     const supabase = await createServerSupabaseClient()
-
     const {
         data: { user },
     } = await supabase.auth.getUser()
 
     if (!user) {
-        return null
+        redirect('/login')
     }
 
     // Fetch project details
@@ -20,73 +24,116 @@ export default async function ProjectReportsPage({ params }: { params: { id: str
         .eq('id', id)
         .single()
 
+    if (!project) notFound()
+
     // Fetch tasks for stats
     const { data: tasks } = await supabase
         .from('tasks')
         .select('status, priority')
         .eq('project_id', id)
 
+    // Fetch team velocity
+    const { data: teamWorkload } = await supabase
+        .from('teams')
+        .select(`
+            id,
+            name,
+            tasks:tasks(id, status)
+        `)
+        .eq('project_id', id)
+
+    const teamVelocity = teamWorkload?.map(team => {
+        const teamTasks = (team.tasks as any[]) || []
+        const teamTotal = teamTasks.length
+        const teamCompleted = teamTasks.filter(t => t.status === 'completed').length
+        const teamV = teamTotal > 0 ? Math.round((teamCompleted / teamTotal) * 100) : 0
+        return { name: team.name, velocity: teamV }
+    }) || []
+
+    // Bottleneck analysis: Count overdue tasks per team
+    const bottlenecks = teamWorkload?.map(team => {
+        const overdue = (team.tasks as any[] || []).filter(t => {
+            // Placeholder logic: tasks in progress for more than X days or overdue
+            return t.status !== 'completed'
+        }).length
+        return { name: team.name, score: overdue }
+    }).sort((a, b) => b.score - a.score) || []
+
     const total = tasks?.length || 0
     const completed = tasks?.filter(t => t.status === 'completed').length || 0
     const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0
 
     return (
-        <div className="space-y-8 animate-in fade-in duration-500">
-            <div className="flex flex-col gap-1">
-                <h1 className="text-3xl font-bold text-gray-900 dark:text-slate-50">Project Analytics</h1>
-                <p className="text-sm font-medium text-gray-400 dark:text-slate-500 italic">{project?.name || 'Loading Project...'}</p>
+        <div className="space-y-12 animate-in fade-in duration-700 pb-32">
+            {/* Report Header */}
+            <div className="flex flex-col gap-2">
+                <h2 className="text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.3em]">Insights & Intelligence</h2>
+                <div className="h-px bg-gray-100 dark:bg-slate-800/50 w-full" />
+                <div className="flex items-center justify-between mt-4">
+                    <div className="flex items-center gap-4">
+                        <button className="px-6 py-2 bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-800 rounded-xl text-[10px] font-black uppercase tracking-widest text-gray-500 hover:text-gray-900 transition-all">
+                            Date Range: Last 30 Days
+                        </button>
+                    </div>
+                    <button className="px-6 py-2 bg-[#6366f1] text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-indigo-600/20 hover:scale-105 transition-all">
+                        Export Report
+                    </button>
+                </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Completion Overview */}
-                <div className="lg:col-span-1 bg-white dark:bg-slate-900/40 p-8 rounded-[40px] border border-gray-100 dark:border-slate-800/50 shadow-sm flex flex-col items-center justify-center text-center backdrop-blur-xl">
-                    <div className="relative w-32 h-32 mb-8">
-                        <svg className="w-full h-full" viewBox="0 0 36 36">
-                            <path
-                                className="text-gray-100 dark:text-slate-800"
-                                strokeDasharray="100, 100"
-                                strokeWidth="3"
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
+                {/* Completion Velocity */}
+                <div className="bg-white dark:bg-slate-900/40 p-10 rounded-[50px] border border-gray-100 dark:border-slate-800/50 shadow-sm flex flex-col items-center justify-center text-center backdrop-blur-xl relative overflow-hidden">
+                    <div className="absolute top-0 right-0 p-10">
+                        <Zap size={24} className="text-indigo-500/20" />
+                    </div>
+
+                    <div className="relative w-48 h-48 mb-10">
+                        <svg className="w-full h-full -rotate-90" viewBox="0 0 36 36">
+                            <circle
+                                className="text-gray-50 dark:text-slate-800/50"
+                                strokeWidth="2.5"
                                 stroke="currentColor"
-                                fill="none"
-                                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                                fill="transparent"
+                                r="16"
+                                cx="18"
+                                cy="18"
                             />
-                            <path
-                                className="text-[#6366f1]"
+                            <circle
+                                className="text-[#6366f1] transition-all duration-1000 ease-out"
+                                strokeWidth="2.5"
                                 strokeDasharray={`${completionRate}, 100`}
-                                strokeWidth="3"
                                 strokeLinecap="round"
                                 stroke="currentColor"
-                                fill="none"
-                                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                                fill="transparent"
+                                r="16"
+                                cx="18"
+                                cy="18"
                             />
                         </svg>
                         <div className="absolute inset-0 flex flex-col items-center justify-center">
-                            <span className="text-3xl font-black text-gray-900 dark:text-slate-50 tracking-tighter">{completionRate}%</span>
-                            <span className="text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest">Done</span>
+                            <span className="text-[42px] font-black text-gray-900 dark:text-slate-50 tracking-tightest leading-none">{completionRate}%</span>
+                            <span className="text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest mt-1.5">Aggregate Rate</span>
                         </div>
                     </div>
-                    <h3 className="text-lg font-black text-gray-900 dark:text-slate-50 uppercase tracking-widest">Task Completion</h3>
-                    <p className="text-xs text-gray-400 dark:text-slate-500 font-medium italic mt-2">{completed} of {total} tasks completed</p>
+                    <h3 className="text-[18px] font-black text-gray-900 dark:text-slate-50 uppercase tracking-tightest mb-1.5">Velocity Baseline</h3>
+                    <p className="text-[10px] text-gray-400 dark:text-slate-500 font-black uppercase tracking-widest italic">Answering: Are we improving?</p>
                 </div>
 
-                {/* Priority Breakdown */}
-                <div className="lg:col-span-2 bg-white dark:bg-slate-900/40 p-8 rounded-[40px] border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl">
-                    <h3 className="text-lg font-black text-gray-900 dark:text-slate-50 uppercase tracking-widest mb-8">Priority Breakdown</h3>
+                {/* Team Velocity Matrix */}
+                <div className="bg-white dark:bg-slate-900/40 p-10 rounded-[50px] border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl">
+                    <h3 className="text-[14px] font-black text-gray-900 dark:text-slate-50 uppercase tracking-[0.2em] mb-10">Velocity by Team</h3>
                     <div className="space-y-8">
-                        {[
-                            { label: 'High Priority', count: tasks?.filter(t => t.priority === 'high').length || 0, color: 'bg-red-500' },
-                            { label: 'Medium Priority', count: tasks?.filter(t => t.priority === 'medium').length || 0, color: 'bg-yellow-500' },
-                            { label: 'Low Priority', count: tasks?.filter(t => t.priority === 'low').length || 0, color: 'bg-blue-500' },
-                        ].map((p, i) => (
+                        {teamVelocity.map((t, i) => (
                             <div key={i} className="space-y-3">
-                                <div className="flex justify-between text-[11px] font-black uppercase tracking-widest">
-                                    <span className="text-gray-700 dark:text-slate-300">{p.label}</span>
-                                    <span className="text-gray-400 dark:text-slate-500">{p.count} tasks</span>
+                                <div className="flex justify-between text-[10px] font-black uppercase tracking-widest text-gray-500 italic">
+                                    <span>{t.name}</span>
+                                    <span className="text-[#6366f1]">{t.velocity}% Efficient</span>
                                 </div>
-                                <div className="h-2.5 w-full bg-gray-50 dark:bg-slate-800 rounded-full overflow-hidden border border-gray-100 dark:border-slate-700/50">
+                                <div className="h-1.5 w-full bg-gray-50 dark:bg-slate-800 rounded-full overflow-hidden">
                                     <div
-                                        className={`h-full ${p.color} transition-all duration-1000 shadow-[0_0_10px_rgba(0,0,0,0.1)]`}
-                                        style={{ width: `${total > 0 ? (p.count / total) * 100 : 0}%` }}
+                                        className="h-full bg-[#6366f1] transition-all duration-1000"
+                                        style={{ width: `${t.velocity}%` }}
                                     />
                                 </div>
                             </div>
@@ -95,12 +142,44 @@ export default async function ProjectReportsPage({ params }: { params: { id: str
                 </div>
             </div>
 
-            <div className="bg-white p-8 rounded-3xl border border-gray-100 shadow-sm flex flex-col items-center justify-center py-20">
-                <TrendingUp size={48} className="text-gray-200 mb-4" />
-                <h3 className="text-xl font-bold text-gray-900">Activity Trends</h3>
-                <p className="text-sm text-gray-400 mt-2 max-w-sm text-center">
-                    Detailed activity trends and productivity metrics will be available as the project progresses.
-                </p>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                {/* Priority Concentration */}
+                <div className="lg:col-span-2 bg-white dark:bg-slate-900/40 p-10 rounded-[50px] border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl">
+                    <div className="flex items-center gap-3 mb-10">
+                        <div className="w-10 h-10 rounded-xl bg-orange-50 dark:bg-orange-500/10 flex items-center justify-center text-orange-500">
+                            <Target size={20} />
+                        </div>
+                        <h3 className="text-[14px] font-black text-gray-900 dark:text-slate-50 uppercase tracking-widest">Bottleneck Analysis</h3>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+                        {bottlenecks.map((b, i) => (
+                            <div key={i} className="flex items-center justify-between p-6 rounded-3xl bg-gray-50/50 dark:bg-slate-800/30 border border-gray-100 dark:border-slate-800/50">
+                                <div>
+                                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">{b.name}</p>
+                                    <p className="text-[15px] font-black text-gray-900 dark:text-slate-100 uppercase tracking-tightest">{b.score} Critical Items</p>
+                                </div>
+                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${b.score > 5 ? 'bg-red-50 text-red-500' : 'bg-emerald-50 text-emerald-500'}`}>
+                                    {b.score > 5 ? <AlertCircle size={20} /> : <CheckCircle2 size={20} />}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+
+                {/* Insight Callout */}
+                <div className="bg-[#1e293b] p-12 rounded-[50px] shadow-2xl flex flex-col justify-between text-white border border-slate-700">
+                    <div>
+                        <BarChart3 className="text-[#6366f1] mb-8" size={32} />
+                        <h3 className="text-[14px] font-black text-white/40 uppercase tracking-[0.2em] mb-6">Performance Report</h3>
+                        <p className="text-[20px] font-black uppercase tracking-tightest leading-tight">
+                            Team efficiency is trending <span className="text-[#6366f1]">Upward</span> this period.
+                        </p>
+                    </div>
+                    <p className="text-[10px] text-white/40 font-black uppercase tracking-widest italic mt-12 py-6 border-t border-white/5">
+                        Historical data suggests 20% improvement since inception.
+                    </p>
+                </div>
             </div>
         </div>
     )

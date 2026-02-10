@@ -37,9 +37,9 @@ export default function InviteMemberModal({ teamId }: { teamId: string }) {
         <>
             <button
                 onClick={() => setIsOpen(true)}
-                className="inline-flex items-center px-4 py-2 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 transition-all active:scale-95"
+                className="w-full mt-2 py-4 bg-gray-50 dark:bg-slate-800/50 hover:bg-[#6366f1]/5 text-[10px] font-black text-gray-400 hover:text-[#6366f1] uppercase tracking-widest rounded-2xl transition-all border border-transparent hover:border-[#6366f1]/20 shadow-sm"
             >
-                <UserPlus className="h-4 w-4 mr-2" />
+                <UserPlus className="h-4 w-4 mr-2 inline-block" />
                 Invite Member
             </button>
 

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { format } from 'date-fns'
-import { DashboardActions, SectionDropdown, TeamActions } from '@/components/dashboard/DashboardClient'
+import { DashboardActions, SectionDropdown, TeamActions, TaskPriorityList } from '@/components/dashboard/DashboardClient'
 
 export default async function DashboardPage() {
   const supabase = await createServerSupabaseClient()
@@ -130,48 +130,13 @@ export default async function DashboardPage() {
             </div>
           </div>
 
-          <div className="p-8 pt-4 space-y-6">
-            <div className="flex gap-3">
-              {[
-                { label: 'Upcoming', count: upcomingTasks?.length || 0 },
-                { label: 'Overdue', count: tasks?.filter(t => t.due_date && new Date(t.due_date) < new Date() && t.status !== 'completed').length || 0 },
-                { label: 'Completed', count: completedCount }
-              ].map((tab) => (
-                <button key={tab.label} className={`px-5 py-2 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all ${tab.label === 'Upcoming' ? 'bg-[#f3f4ff] dark:bg-indigo-500/10 text-[#6366f1]' : 'bg-[#f8f9fa] dark:bg-slate-800/50 text-gray-400 dark:text-slate-500 hover:bg-gray-100 dark:hover:bg-slate-800'
-                  }`}>
-                  {tab.count} {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-6">
-              {upcomingTasks && upcomingTasks.length > 0 ? upcomingTasks.map((task) => (
-                <div key={task.id} className="flex items-center gap-5 group">
-                  <div className="w-5 h-5 rounded-lg border-2 border-gray-100 dark:border-slate-800 group-hover:border-[#6366f1] transition-all cursor-pointer flex-shrink-0 bg-white dark:bg-slate-950" />
-                  <div className="flex-1 min-w-0">
-                    <h4 className="text-[15px] font-bold text-gray-900 dark:text-slate-100 truncate group-hover:text-[#6366f1] transition-colors">{task.title}</h4>
-                    <div className="mt-1.5 flex items-center gap-4 text-[12px] font-semibold text-gray-400">
-                      <span className="flex items-center gap-1.5">
-                        <Calendar size={14} /> {format(new Date(task.due_date), 'dd MMM yyyy - p')}
-                      </span>
-                      {task.priority && (
-                        <span className="flex items-center gap-1.5 capitalize bg-gray-50 px-2 py-0.5 rounded-md">
-                          <AlertCircle size={14} /> {task.priority}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <SectionDropdown />
-                </div>
-              )) : (
-                <div className="py-20 text-center">
-                  <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Layout className="text-gray-300" size={24} />
-                  </div>
-                  <p className="text-gray-400 font-medium italic">No upcoming tasks found</p>
-                </div>
-              )}
-            </div>
+          <div className="p-8 pt-4">
+            <TaskPriorityList
+              tasks={tasks || []}
+              completedCount={completedCount}
+              upcomingCount={upcomingTasks?.length || 0}
+              overdueCount={tasks?.filter(t => t.due_date && new Date(t.due_date) < new Date() && t.status !== 'completed').length || 0}
+            />
           </div>
         </section>
 
@@ -221,7 +186,7 @@ export default async function DashboardPage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8">
-          {teams && teams.length > 0 ? teams.map((membership: any) => {
+          {teams && teams.length > 0 ? teams.filter((m: any) => m.teams).map((membership: any) => {
             const team = membership.teams
             return (
               <div key={team.id} className="p-8 bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-800 rounded-[32px] hover:border-[#6366f1] hover:shadow-xl hover:shadow-[#6366f1]/5 transition-all duration-500 group flex flex-col items-center text-center relative overflow-hidden">

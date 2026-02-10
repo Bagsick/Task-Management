@@ -38,13 +38,14 @@ export async function inviteProjectMember(projectId: string, email: string, role
         throw new Error('User with this email not found. They must have an account first.')
     }
 
-    // Add to project_members
+    // Add to project_members as pending
     const { error } = await supabase
         .from('project_members')
         .insert({
             project_id: projectId,
             user_id: targetUser.id,
-            role: role
+            role: role,
+            status: 'pending'
         })
 
     if (error) {
@@ -52,8 +53,54 @@ export async function inviteProjectMember(projectId: string, email: string, role
         throw error
     }
 
+    // Add notification for the target user
+    await supabase.from('notifications').insert({
+        user_id: targetUser.id,
+        type: 'project_invite',
+        message: `You have been invited to join the project by ${user.email}`,
+        related_id: projectId,
+        read: false
+    })
+
     revalidatePath(`/projects/${projectId}`)
     revalidatePath(`/projects/${projectId}/teams`)
+}
+
+export async function respondToProjectInvitation(projectId: string, accept: boolean) {
+    const supabase = await createServerSupabaseClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) throw new Error('Unauthorized')
+
+    if (accept) {
+        const { error } = await supabase
+            .from('project_members')
+            .update({ status: 'accepted' })
+            .eq('project_id', projectId)
+            .eq('user_id', user.id)
+
+        if (error) throw error
+    } else {
+        const { error } = await supabase
+            .from('project_members')
+            .delete()
+            .eq('project_id', projectId)
+            .eq('user_id', user.id)
+
+        if (error) throw error
+    }
+
+    // Mark notifications as read or delete them
+    await supabase
+        .from('notifications')
+        .update({ read: true })
+        .eq('user_id', user.id)
+        .eq('related_id', projectId)
+        .eq('type', 'project_invite')
+
+    revalidatePath('/dashboard')
+    revalidatePath('/notifications')
+    revalidatePath(`/projects/${projectId}`)
 }
 
 export async function createProject(name: string, description: string) {
@@ -84,4 +131,40 @@ export async function createProject(name: string, description: string) {
 
     revalidatePath('/projects')
     return project
+}
+
+export async function updateProject(id: string, name: string, description: string) {
+    const supabase = await createServerSupabaseClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) throw new Error('Unauthorized')
+
+    const { error } = await supabase
+        .from('projects')
+        .update({ name, description, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .eq('owner_id', user.id)
+
+    if (error) throw error
+
+    revalidatePath(`/projects/${id}`)
+    revalidatePath(`/projects/${id}/settings`)
+}
+
+export async function deleteProject(id: string) {
+    const supabase = await createServerSupabaseClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) throw new Error('Unauthorized')
+
+    const { error } = await supabase
+        .from('projects')
+        .delete()
+        .eq('id', id)
+        .eq('owner_id', user.id)
+
+    if (error) throw error
+
+    revalidatePath('/projects')
+    revalidatePath('/dashboard')
 }

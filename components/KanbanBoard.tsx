@@ -5,176 +5,158 @@ import { DragDropContext, Droppable, Draggable, DropResult } from 'react-beautif
 import { supabase } from '@/lib/supabase/client'
 import { Calendar, User } from 'lucide-react'
 import { format } from 'date-fns'
-import Link from 'next/link'
+import Modal from './ui/Modal'
+import TaskDetailDrawer from './projects/TaskDetailDrawer'
 
 interface Task {
   id: string
   title: string
   description?: string
   status: string
-  priority?: string
+  priority: string
   due_date?: string
   assigned_to?: string
   assignee?: {
     full_name?: string
     email?: string
   }
-  project_id: string
 }
 
 interface KanbanBoardProps {
-  projectId: string
+  projectId?: string
+  teamId?: string
   userId?: string
+  tasks?: Task[]
+  canManage?: boolean
 }
 
-const columns = [
-  { id: 'pending', title: 'Pending', color: 'bg-gray-100 dark:bg-slate-900/50', textColor: 'text-gray-900 dark:text-slate-50' },
-  { id: 'in_progress', title: 'In Progress', color: 'bg-yellow-50 dark:bg-yellow-500/10', textColor: 'text-yellow-700 dark:text-yellow-400' },
-  { id: 'completed', title: 'Completed', color: 'bg-green-50 dark:bg-green-500/10', textColor: 'text-green-700 dark:text-green-400' },
+const COLUMNS = [
+  { id: 'pending', title: 'Pending' },
+  { id: 'in_progress', title: 'In Progress' },
+  { id: 'completed', title: 'Completed' },
 ]
 
-export default function KanbanBoard({ projectId, userId }: KanbanBoardProps) {
-  const [tasks, setTasks] = useState<Task[]>([])
-  const [loading, setLoading] = useState(true)
+export default function KanbanBoard({ projectId, teamId, userId, tasks: initialTasks, canManage = false }: KanbanBoardProps) {
+  const [tasks, setTasks] = useState<Task[]>(initialTasks || [])
+  const [loading, setLoading] = useState(!initialTasks)
   const [winReady, setWinReady] = useState(false)
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null)
 
   useEffect(() => {
     setWinReady(true)
-    fetchTasks()
-
-    // Subscribe to realtime updates
-    const channel = supabase
-      .channel(`kanban_${projectId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'tasks',
-          filter: `project_id=eq.${projectId}`,
-        },
-        () => {
-          fetchTasks()
-        }
-      )
-      .subscribe()
-
-    return () => {
-      channel.unsubscribe()
+    if (initialTasks) {
+      setTasks(initialTasks)
+      setLoading(false)
+    } else {
+      fetchTasks()
     }
-  }, [projectId])
+  }, [projectId, teamId, userId, initialTasks])
 
   const fetchTasks = async () => {
-    setLoading(true)
-    const { data, error } = await supabase
-      .from('tasks')
-      .select(`
-        *,
-        assignee:assigned_to (
-          id,
-          full_name,
-          email
-        )
-      `)
-      .eq('project_id', projectId)
-      .order('created_at', { ascending: false })
+    try {
+      let query = supabase
+        .from('tasks')
+        .select(`
+          *,
+          assignee:assigned_to (
+            id,
+            full_name,
+            email
+          )
+        `)
 
-    if (data) {
-      setTasks(data as Task[])
+      if (projectId) {
+        query = query.eq('project_id', projectId)
+      } else if (teamId) {
+        query = query.eq('team_id', teamId)
+      } else if (userId) {
+        query = query.eq('assigned_to', userId)
+      }
+
+      const { data, error } = await query
+      if (error) throw error
+      setTasks(data || [])
+    } catch (error) {
+      console.error('Error fetching tasks:', error)
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
-  const handleDragEnd = async (result: DropResult) => {
-    if (!result.destination) return
+  const onDragEnd = async (result: DropResult) => {
+    const { destination, source, draggableId } = result
 
-    const { draggableId, destination, source } = result
+    if (!destination) return
 
-    if (source.droppableId === destination.droppableId) return
+    if (
+      destination.droppableId === source.droppableId &&
+      destination.index === source.index
+    ) {
+      return
+    }
 
     const newStatus = destination.droppableId
+    const task = tasks.find((t) => t.id === draggableId)
+    if (!task) return
 
     // Optimistic update
     setTasks((prevTasks) =>
-      prevTasks.map((task) =>
-        task.id === draggableId ? { ...task, status: newStatus } : task
+      prevTasks.map((t) =>
+        t.id === draggableId ? { ...t, status: newStatus } : t
       )
     )
 
-    // Update in database
-    const { error } = await supabase
-      .from('tasks')
-      .update({ status: newStatus })
-      .eq('id', draggableId)
+    try {
+      const { error } = await supabase
+        .from('tasks')
+        .update({ status: newStatus })
+        .eq('id', draggableId)
 
-    if (error) {
-      console.error('Error updating task:', error)
-      fetchTasks() // Revert on error
-    } else {
-      // Create notification if task was moved to completed
-      if (newStatus === 'completed') {
-        const task = tasks.find((t) => t.id === draggableId)
-        if (task && task.assigned_to) {
-          await supabase.from('notifications').insert([
-            {
-              user_id: task.assigned_to,
-              type: 'task_completed',
-              message: `Task "${task.title}" has been completed`,
-              related_id: task.id,
-              created_at: new Date().toISOString(),
-            },
-          ])
-        }
-      }
+      if (error) throw error
+    } catch (error) {
+      console.error('Error updating task status:', error)
+      fetchTasks() // Revert to server state on error
     }
   }
 
-  const getTasksByStatus = (status: string) => {
-    return tasks.filter((task) => task.status === status)
-  }
-
-  const getPriorityColor = (priority?: string) => {
+  const getPriorityColor = (priority: string) => {
     switch (priority) {
-      case 'high':
-        return 'border-l-red-500'
-      case 'medium':
-        return 'border-l-yellow-500'
-      case 'low':
-        return 'border-l-blue-500'
-      default:
-        return 'border-l-gray-300'
+      case 'high': return 'border-l-4 border-l-red-500'
+      case 'medium': return 'border-l-4 border-l-yellow-500'
+      case 'low': return 'border-l-4 border-l-blue-500'
+      default: return 'border-l-4 border-l-gray-300'
     }
   }
 
-  if (loading || !winReady) {
-    return (
-      <div className="text-center py-12">
-        <p className="text-sm text-gray-500">Loading tasks...</p>
-      </div>
-    )
+  if (!winReady) return null
+
+  if (loading) {
+    return <div className="flex justify-center py-12 text-[10px] font-black uppercase tracking-widest text-gray-400">Loading board...</div>
   }
 
   return (
-    <DragDropContext onDragEnd={handleDragEnd}>
+    <DragDropContext onDragEnd={onDragEnd}>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {columns.map((column) => {
-          const columnTasks = getTasksByStatus(column.id)
+        {COLUMNS.map((column) => {
+          const columnTasks = tasks.filter((t) => t.status === column.id)
+
           return (
-            <div key={column.id} className="flex flex-col bg-gray-50/50 dark:bg-slate-900/30 rounded-3xl border border-gray-100 dark:border-slate-800/50 overflow-hidden backdrop-blur-xl">
-              <div className={`${column.color} px-5 py-4 border-b border-gray-100 dark:border-slate-800/50 flex items-center justify-between`}>
-                <h3 className={`text-xs font-black uppercase tracking-widest ${column.textColor}`}>
+            <div key={column.id} className="flex flex-col">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.2em]">
                   {column.title}
                 </h3>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white/50 dark:bg-black/20 ${column.textColor}`}>
+                <span className="px-2 py-0.5 bg-gray-100 dark:bg-slate-800 rounded-lg text-[10px] font-black text-gray-500">
                   {columnTasks.length}
                 </span>
               </div>
+
               <Droppable droppableId={column.id}>
                 {(provided, snapshot) => (
                   <div
-                    ref={provided.innerRef}
                     {...provided.droppableProps}
-                    className={`flex-1 min-h-[500px] p-4 transition-colors ${snapshot.isDraggingOver ? 'bg-indigo-50/30 dark:bg-indigo-500/5' : ''
+                    ref={provided.innerRef}
+                    className={`flex-1 min-h-[500px] rounded-[32px] p-4 transition-colors ${snapshot.isDraggingOver ? 'bg-indigo-50/50 dark:bg-indigo-500/5' : 'bg-gray-50/50 dark:bg-slate-900/40'
                       }`}
                   >
                     <div className="space-y-4">
@@ -185,42 +167,45 @@ export default function KanbanBoard({ projectId, userId }: KanbanBoardProps) {
                               ref={provided.innerRef}
                               {...provided.draggableProps}
                               {...provided.dragHandleProps}
-                              className={`bg-white dark:bg-slate-800 rounded-2xl shadow-sm hover:shadow-md p-5 border-l-4 ${getPriorityColor(
+                              className={`group bg-white dark:bg-slate-950 p-6 rounded-[28px] shadow-sm ${getPriorityColor(
                                 task.priority
-                              )} ${snapshot.isDragging ? 'shadow-xl rotate-2 scale-105' : ''} border border-gray-100 dark:border-slate-700/50 transition-all`}
+                              )} ${snapshot.isDragging ? 'shadow-2xl rotate-2 scale-105 ring-2 ring-[#6366f1]/20' : ''} border border-gray-100 dark:border-slate-800 transition-all hover:border-[#6366f1]/30 cursor-pointer`}
+                              onClick={() => setSelectedTask(task)}
                             >
-                              <Link href={`/tasks/${task.id}`}>
-                                <h4 className="text-[14px] font-bold text-gray-900 dark:text-slate-100 mb-2 leading-tight group-hover:text-[#6366f1] transition-colors">
+                              <div className="flex flex-col gap-3">
+                                <h4 className="text-[14px] font-black text-gray-900 dark:text-slate-100 mb-1 leading-tight group-hover:text-[#6366f1] transition-colors uppercase tracking-tightest">
                                   {task.title}
                                 </h4>
                                 {task.description && (
-                                  <p className="text-[12px] text-gray-400 dark:text-slate-500 line-clamp-2 mb-4 italic leading-relaxed">
+                                  <p className="text-[11px] text-gray-400 dark:text-slate-500 line-clamp-2 italic leading-relaxed font-bold">
                                     {task.description}
                                   </p>
                                 )}
-                                <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-500">
+                                <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-gray-400 dark:text-slate-500 mt-2">
                                   {task.due_date && (
-                                    <div className="flex items-center gap-1">
-                                      <Calendar className="h-3.5 w-3.5" />
+                                    <div className={`flex items-center gap-1.5 px-2 py-0.5 rounded-lg ${new Date(task.due_date) < new Date() && task.status !== 'completed'
+                                      ? 'bg-red-50 text-red-500 dark:bg-red-500/10'
+                                      : 'bg-gray-50 text-gray-400 dark:bg-slate-800'
+                                      }`}>
+                                      <Calendar className="h-3 w-3" />
                                       {format(new Date(task.due_date), 'MMM dd')}
                                     </div>
                                   )}
                                   {task.assignee && (
-                                    <div className="flex items-center gap-1 max-w-[100px]">
-                                      <div className="w-5 h-5 rounded-full bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center text-[8px] text-[#6366f1] border border-indigo-100 dark:border-indigo-500/20">
+                                    <div className="flex items-center gap-1.5">
+                                      <div className="w-6 h-6 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center text-[9px] text-[#6366f1] border border-indigo-100 dark:border-indigo-500/20">
                                         {task.assignee.full_name?.[0] || 'U'}
                                       </div>
-                                      <span className="truncate">{task.assignee.full_name || task.assignee.email}</span>
                                     </div>
                                   )}
                                 </div>
-                              </Link>
+                              </div>
                             </div>
                           )}
                         </Draggable>
                       ))}
-                      {provided.placeholder}
                     </div>
+                    {provided.placeholder}
                   </div>
                 )}
               </Droppable>
@@ -228,7 +213,21 @@ export default function KanbanBoard({ projectId, userId }: KanbanBoardProps) {
           )
         })}
       </div>
+
+      <Modal
+        isOpen={!!selectedTask}
+        onClose={() => setSelectedTask(null)}
+        title="Task Insight"
+      >
+        {selectedTask && (
+          <TaskDetailDrawer
+            task={selectedTask}
+            projectId={projectId || ''}
+            canManage={canManage}
+            onClose={() => setSelectedTask(null)}
+          />
+        )}
+      </Modal>
     </DragDropContext>
   )
 }
-

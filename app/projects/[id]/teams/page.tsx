@@ -1,86 +1,58 @@
 import { createServerSupabaseClient } from '@/lib/supabase/server'
-import { Users, Shield, Plus } from 'lucide-react'
-import InviteProjectMemberModal from '@/components/projects/InviteProjectMemberModal'
-import ProjectMembersTable from '@/components/projects/ProjectMembersTable'
+import { notFound, redirect } from 'next/navigation'
+import { Users } from 'lucide-react'
 import CreateTeamButton from '@/components/teams/CreateTeamButton'
+import TeamTable from '@/components/projects/TeamTable'
 
-export default async function ProjectTeamsPage({ params }: { params: { id: string } }) {
+export default async function ProjectTeamsPage({
+    params,
+}: {
+    params: { id: string }
+}) {
     const { id } = params
     const supabase = await createServerSupabaseClient()
-
     const {
         data: { user },
     } = await supabase.auth.getUser()
 
-    if (!user) return null
+    if (!user) {
+        redirect('/login')
+    }
 
-    // Fetch project details
-    const { data: project } = await supabase
-        .from('projects')
-        .select('name')
-        .eq('id', id)
-        .single()
-
-    // Fetch project members
-    const { data: members } = await supabase
-        .from('project_members')
+    // Fetch teams with member counts and task counts
+    const { data: teams } = await supabase
+        .from('teams')
         .select(`
-            id,
-            role,
-            joined_at,
-            user:user_id (
-                id,
-                full_name,
-                email,
-                avatar_url
-            )
+            *,
+            members:team_members(count),
+            tasks:tasks(count)
         `)
         .eq('project_id', id)
-        .order('role', { ascending: true })
+        .order('created_at', { ascending: false })
 
-    // Check current user's role
-    const currentUserMember = members?.find(m => (m.user as any).id === user.id)
-    const currentUserRole = currentUserMember?.role || 'member'
-    const canManage = currentUserRole === 'admin' || currentUserRole === 'manager'
+    // Check permissions
+    const { data: membership } = await supabase
+        .from('project_members')
+        .select('role')
+        .eq('project_id', id)
+        .eq('user_id', user.id)
+        .single()
+
+    const isAdmin = ['admin', 'owner'].includes(membership?.role || '')
 
     return (
-        <div className="space-y-10 animate-in fade-in duration-700">
-            {/* Page Header */}
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-8 border-b border-gray-100 dark:border-slate-800/50 pb-10">
+        <div className="space-y-10 animate-in fade-in duration-700 pb-32">
+            <div className="flex items-center justify-between">
                 <div>
-                    <div className="flex items-center gap-4 mb-3">
-                        <div className="w-12 h-12 rounded-2xl bg-[#f3f4ff] dark:bg-indigo-500/10 flex items-center justify-center text-[#6366f1]">
-                            <Users size={24} />
-                        </div>
-                        <h1 className="text-4xl font-black text-gray-900 dark:text-slate-50 tracking-tight">Project Team</h1>
-                    </div>
-                    <p className="text-sm font-medium text-gray-400 dark:text-slate-500 italic">
-                        Managing collaborators for <span className="text-gray-900 dark:text-slate-200 font-bold not-italic">{project?.name}</span>
-                    </p>
+                    <h2 className="text-[20px] font-black text-gray-900 dark:text-slate-50 tracking-tightest uppercase">Strategic Units</h2>
+                    <p className="text-[10px] text-gray-400 dark:text-slate-500 font-black uppercase tracking-widest mt-1 italic">Define specialized domains and responsibility centers</p>
                 </div>
-                {canManage && (
-                    <div className="flex items-center gap-3">
-                        <CreateTeamButton initialProjectId={id} />
-                        <InviteProjectMemberModal projectId={id} />
-                    </div>
-                )}
+                {isAdmin && <CreateTeamButton initialProjectId={id} />}
             </div>
 
-            {/* Members Section */}
-            <section>
-                <div className="flex items-center justify-between mb-8">
-                    <h2 className="text-2xl font-bold text-gray-900 dark:text-slate-50 flex items-center gap-3">
-                        Project Members
-                        <span className="text-xs bg-gray-50 dark:bg-slate-900/50 text-gray-400 dark:text-slate-500 px-3 py-1 rounded-xl border border-gray-100 dark:border-slate-800/50">{members?.length || 0}</span>
-                    </h2>
-                </div>
-                <ProjectMembersTable
-                    members={members || []}
-                    currentUserRole={currentUserRole}
-                    projectId={id}
-                    currentUserId={user.id}
-                />
-            </section>
+            <div className="bg-white dark:bg-slate-900/40 rounded-[40px] border border-gray-100 dark:border-slate-800/50 shadow-sm p-2 backdrop-blur-xl">
+                <TeamTable teams={teams || []} projectId={id} />
+            </div>
         </div>
     )
 }

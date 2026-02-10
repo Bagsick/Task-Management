@@ -1,42 +1,75 @@
-import { createServerSupabaseClient } from '@/lib/supabase/server'
+'use client'
+
+import { createClientSupabaseClient } from '@/lib/supabase/client'
 import Link from 'next/link'
 import { Plus, FolderKanban, Clock, Layout, ChevronRight } from 'lucide-react'
 import { format } from 'date-fns'
+import { useState, useEffect } from 'react'
+import CreateProjectModal from '@/components/projects/CreateProjectModal'
 
-export default async function ProjectsPage() {
-  const supabase = await createServerSupabaseClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+export default function ProjectsPage() {
+  const [projects, setProjects] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [isModalOpen, setIsModalOpen] = useState(false)
+  const supabase = createClientSupabaseClient()
 
-  if (!user) {
-    return null
+  useEffect(() => {
+    fetchProjects()
+  }, [])
+
+  const fetchProjects = async () => {
+    setLoading(true)
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+
+    if (!user) {
+      setLoading(false)
+      return
+    }
+
+    // Fetch projects from project_members join
+    const { data } = await supabase
+      .from('projects')
+      .select(`
+        *,
+        project_members!inner(role)
+      `)
+      .eq('project_members.user_id', user.id)
+      .order('created_at', { ascending: false })
+
+    setProjects(data || [])
+    setLoading(false)
   }
 
-  // Fetch projects from project_members join
-  const { data: projects } = await supabase
-    .from('projects')
-    .select(`
-      *,
-      project_members!inner(role)
-    `)
-    .eq('project_members.user_id', user.id)
-    .order('created_at', { ascending: false })
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-[400px]">
+        <div className="w-8 h-8 border-4 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
+      <CreateProjectModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onSuccess={fetchProjects}
+      />
+
       {/* Header Section */}
       <section className="flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-slate-50">Projects</h1>
-          <p className="mt-2 text-gray-500 dark:text-slate-500">Manage and track all your collaborative workspaces.</p>
+          <h1 className="text-[32px] font-black text-gray-900 dark:text-slate-50 tracking-tightest leading-none mb-1.5 uppercase">Projects</h1>
+          <p className="text-[10px] font-black text-gray-500 dark:text-slate-500 uppercase tracking-[0.2em] italic">Manage and track all your collaborative workspaces.</p>
         </div>
-        <Link
-          href="/projects/new"
-          className="px-6 py-2.5 bg-[#6366f1] text-white rounded-xl font-medium hover:bg-[#5558e3] transition-all flex items-center gap-2 shadow-lg shadow-[#6366f1]/20 self-start md:self-center"
+        <button
+          onClick={() => setIsModalOpen(true)}
+          className="px-6 py-2.5 bg-[#6366f1] text-white rounded-xl font-medium hover:bg-[#5558e3] transition-all flex items-center gap-2 shadow-lg shadow-[#6366f1]/20 self-start md:self-center active:scale-95"
         >
           <Plus size={18} /> Create Project
-        </Link>
+        </button>
       </section>
 
       {/* Projects Grid */}
@@ -86,12 +119,12 @@ export default async function ProjectsPage() {
             </div>
             <h3 className="text-xl font-bold text-gray-900 dark:text-slate-50">No projects yet</h3>
             <p className="text-gray-500 dark:text-slate-500 mt-2 max-w-xs text-center">Get started by creating your first project and inviting your team.</p>
-            <Link
-              href="/projects/new"
-              className="mt-8 px-6 py-2.5 bg-gray-900 text-white rounded-xl font-medium hover:bg-black transition-all"
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="mt-8 px-6 py-2.5 bg-gray-900 dark:bg-slate-50 text-white dark:text-slate-900 rounded-xl font-medium hover:scale-105 transition-all active:scale-95"
             >
               Create First Project
-            </Link>
+            </button>
           </div>
         )}
       </div>

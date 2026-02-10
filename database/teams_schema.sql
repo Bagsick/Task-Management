@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS public.teams (
   name TEXT NOT NULL,
   description TEXT,
   avatar_url TEXT,
+  team_type TEXT DEFAULT 'General',
   owner_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -34,11 +35,27 @@ CREATE TABLE IF NOT EXISTS public.team_invitations (
   UNIQUE(team_id, email)
 );
 
--- Add team_id to projects
+-- Add team_id to projects (Existing)
 DO $$ 
 BEGIN 
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='projects' AND column_name='team_id') THEN
     ALTER TABLE public.projects ADD COLUMN team_id UUID REFERENCES public.teams(id) ON DELETE SET NULL;
+  END IF;
+END $$;
+
+-- Add project_id to teams (New Requirement)
+DO $$ 
+BEGIN 
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='teams' AND column_name='project_id') THEN
+    ALTER TABLE public.teams ADD COLUMN project_id UUID REFERENCES public.projects(id) ON DELETE CASCADE;
+  END IF;
+END $$;
+
+-- Add team_id to tasks
+DO $$ 
+BEGIN 
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='tasks' AND column_name='team_id') THEN
+    ALTER TABLE public.tasks ADD COLUMN team_id UUID REFERENCES public.teams(id) ON DELETE SET NULL;
   END IF;
 END $$;
 

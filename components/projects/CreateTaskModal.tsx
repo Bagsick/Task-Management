@@ -1,19 +1,21 @@
-'use client'
-
-import { useState, useEffect } from 'react'
+import {
+    ClipboardList, CheckCircle2, AlertCircle, Layout, Hash, Users, FileText,
+    Layers, Tag, Calendar, Clock, Paperclip, ChevronDown, X, Bold, Italic,
+    List, Link as LinkIcon, Type, Shield, Flag
+} from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
 import { createTask } from '@/lib/tasks/actions'
-import { ClipboardList, CheckCircle2, AlertCircle, Layout } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import { supabase } from '@/lib/supabase/client'
 
-export default function CreateTaskModal({ isOpen, onClose, initialProjectId }: { isOpen: boolean, onClose: () => void, initialProjectId?: string }) {
+export default function CreateTaskModal({ isOpen, onClose, initialProjectId, initialTeamId, onSuccess }: { isOpen: boolean, onClose: () => void, initialProjectId?: string, initialTeamId?: string, onSuccess?: () => void }) {
     const [title, setTitle] = useState('')
+    const [description, setDescription] = useState('')
     const [projectId, setProjectId] = useState(initialProjectId || '')
     const [priority, setPriority] = useState('medium')
     const [dueDate, setDueDate] = useState('')
     const [dueTime, setDueTime] = useState('')
-    const [taskTag, setTaskTag] = useState('')
-    const [assignedTo, setAssignedTo] = useState('')
+    const [assignedMemberIds, setAssignedMemberIds] = useState<string[]>([])
     const [projects, setProjects] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(false)
@@ -60,16 +62,14 @@ export default function CreateTaskModal({ isOpen, onClose, initialProjectId }: {
                     users:user_id (
                         id,
                         full_name,
-                        email
+                        email,
+                        avatar_url
                     )
                 `)
                 .eq('project_id', projectId)
 
             const memberList = data?.map((m: any) => m.users).filter(Boolean) || []
             setMembers(memberList)
-            if (memberList.length > 0 && !memberList.find(m => m.id === assignedTo)) {
-                setAssignedTo(memberList[0].id)
-            }
         }
 
         fetchMembers()
@@ -78,7 +78,7 @@ export default function CreateTaskModal({ isOpen, onClose, initialProjectId }: {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
         if (!projectId) {
-            setError('Please select a project')
+            setError('Selection of a Project is mandatory.')
             return
         }
 
@@ -88,164 +88,207 @@ export default function CreateTaskModal({ isOpen, onClose, initialProjectId }: {
         try {
             await createTask({
                 title,
+                description,
                 project_id: projectId,
+                team_id: initialTeamId || undefined,
                 priority,
                 status: 'pending',
                 due_date: dueDate || undefined,
                 due_time: dueTime || undefined,
-                task_tag: taskTag || undefined,
-                assigned_to: assignedTo || undefined
+                assigned_to: assignedMemberIds[0]
             })
             setSuccess(true)
-            setTitle('')
+            resetForm()
             setTimeout(() => {
                 setSuccess(false)
                 onClose()
+                if (onSuccess) onSuccess()
             }, 2000)
         } catch (err: any) {
-            setError(err.message || 'Something went wrong')
+            setError(err.message || 'Mission failed. Connection error.')
         } finally {
             setLoading(false)
         }
+    }
+
+    const resetForm = () => {
+        setTitle('')
+        setDescription('')
+        setPriority('medium')
+        setDueDate('')
+        setDueTime('')
+        setAssignedMemberIds([])
+    }
+
+    const toggleMember = (id: string) => {
+        setAssignedMemberIds(prev =>
+            prev.includes(id) ? prev.filter(m => m !== id) : [...prev, id]
+        )
     }
 
     return (
         <Modal
             isOpen={isOpen}
             onClose={onClose}
-            title="Create New Task"
+            title="Create Task"
+            helperText="Track work and assign ownership"
+            footer={
+                <>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="flex-1 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest hover:bg-gray-50 dark:hover:bg-slate-900 transition-all"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        onClick={handleSubmit}
+                        disabled={loading || !title || !projectId}
+                        className="flex-1 py-4 text-[10px] font-black text-[#6366f1] uppercase tracking-widest hover:bg-gray-50 dark:hover:bg-slate-900 transition-all disabled:opacity-50"
+                    >
+                        {loading ? 'Creating...' : 'Create Task'}
+                    </button>
+                </>
+            }
         >
             {success ? (
-                <div className="py-6 text-center animate-in fade-in zoom-in duration-300">
-                    <div className="mx-auto flex items-center justify-center h-10 w-10 rounded-full bg-green-100 dark:bg-green-500/10 mb-4">
-                        <CheckCircle2 className="h-5 w-5 text-green-600 dark:text-green-400" />
+                <div className="py-8 text-center animate-in fade-in zoom-in duration-500">
+                    <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-xl bg-emerald-50 text-emerald-500 mb-4 border border-emerald-100">
+                        <CheckCircle2 className="h-6 w-6" />
                     </div>
-                    <h3 className="text-base font-bold text-gray-900 dark:text-slate-50">Task Created!</h3>
-                    <p className="mt-1 text-xs text-gray-500 dark:text-slate-500">
-                        Added successfully to the project.
+                    <h3 className="text-lg font-black text-gray-900 dark:text-slate-50 uppercase tracking-tight">Task Created</h3>
+                    <p className="mt-1 text-[10px] font-bold text-gray-400 uppercase tracking-widest">
+                        Objective logged successfully
                     </p>
                 </div>
             ) : (
-                <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="space-y-2">
                     {error && (
-                        <div className="p-3 bg-red-50 border border-red-100 rounded-lg flex items-start space-x-2 text-red-600 animate-in slide-in-from-top-2 text-xs font-bold">
-                            <AlertCircle className="h-4 w-4 shrink-0" />
-                            <span>{error}</span>
+                        <div className="p-3 bg-red-50 border border-red-100 rounded-xl flex items-start space-x-3 text-red-600 animate-in slide-in-from-top-2">
+                            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                            <span className="text-[9px] font-black uppercase tracking-widest leading-relaxed">{error}</span>
                         </div>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.15em] mb-1.5 ml-1">Project</label>
-                            <select
-                                value={projectId}
-                                onChange={(e) => setProjectId(e.target.value)}
-                                className="w-full px-4 py-2.5 bg-gray-50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800/50 rounded-xl focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-700 dark:text-slate-200 appearance-none shadow-inner"
-                            >
-                                <option value="" className="dark:bg-slate-900">Select project...</option>
-                                {projects.map(p => (
-                                    <option key={p.id} value={p.id} className="dark:bg-slate-900">{p.name}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div>
-                            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.15em] mb-1.5 ml-1">Task Title</label>
+                    <div className="space-y-4">
+                        <div className="space-y-2">
+                            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest ml-1">Title *</label>
                             <input
                                 autoFocus
                                 required
                                 type="text"
                                 value={title}
                                 onChange={(e) => setTitle(e.target.value)}
-                                className="w-full px-4 py-2.5 bg-gray-50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800/50 rounded-xl focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-900 dark:text-slate-50 shadow-inner"
-                                placeholder="What needs to be done?"
+                                className="w-full px-5 py-3 bg-gray-50/50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800 rounded-2xl focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-sm font-bold text-gray-900 dark:text-slate-100 placeholder:font-medium"
+                                placeholder="Mission objective..."
                             />
                         </div>
-                    </div>
 
-
-                    <div className="grid grid-cols-2 gap-3">
-                        <div>
-                            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.15em] mb-1.5 ml-1">Assign To</label>
-                            <select
-                                value={assignedTo}
-                                onChange={(e) => setAssignedTo(e.target.value)}
-                                className="w-full px-4 py-2.5 bg-gray-50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800/50 rounded-xl focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-700 dark:text-slate-200 appearance-none shadow-inner"
-                            >
-                                <option value="" className="dark:bg-slate-900">Members...</option>
-                                {members.map(m => (
-                                    <option key={m.id} value={m.id} className="dark:bg-slate-900">{m.full_name || m.email}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div>
-                            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.15em] mb-1.5 ml-1">Tag</label>
-                            <input
-                                type="text"
-                                value={taskTag}
-                                onChange={(e) => setTaskTag(e.target.value)}
-                                className="w-full px-4 py-2.5 bg-gray-50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800/50 rounded-xl focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-900 dark:text-slate-50 shadow-inner"
-                                placeholder="e.g. Design"
-                            />
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                        <div>
-                            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.15em] mb-1.5 ml-1">Due Date</label>
-                            <input
-                                type="date"
-                                value={dueDate}
-                                onChange={(e) => setDueDate(e.target.value)}
-                                className="w-full px-4 py-2.5 bg-gray-50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800/50 rounded-xl focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-900 dark:text-slate-50 shadow-inner"
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.15em] mb-1.5 ml-1">Time</label>
-                            <input
-                                type="time"
-                                value={dueTime}
-                                onChange={(e) => setDueTime(e.target.value)}
-                                className="w-full px-4 py-2.5 bg-gray-50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800/50 rounded-xl focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-900 dark:text-slate-50 shadow-inner"
-                            />
-                        </div>
-                    </div>
-
-                    <div>
-                        <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.15em] mb-2 ml-1">Priority</label>
-                        <div className="grid grid-cols-3 gap-2">
-                            {['low', 'medium', 'high'].map((p) => (
-                                <button
-                                    key={p}
-                                    type="button"
-                                    onClick={() => setPriority(p)}
-                                    className={`px-3 py-2 text-[9px] font-black uppercase tracking-widest rounded-xl border transition-all ${priority === p
-                                        ? 'bg-[#f3f4ff] dark:bg-indigo-500/10 border-[#6366f1] text-[#6366f1] ring-2 ring-[#6366f1]/10'
-                                        : 'bg-white dark:bg-slate-900/50 border-gray-100 dark:border-slate-800 text-gray-400 dark:text-slate-500 hover:bg-gray-50 dark:hover:bg-slate-800'
-                                        }`}
+                        <div className="space-y-2">
+                            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest ml-1">Assignee *</label>
+                            <div className="relative group">
+                                <select
+                                    required
+                                    value={assignedMemberIds[0] || ''}
+                                    onChange={(e) => setAssignedMemberIds(e.target.value ? [e.target.value] : [])}
+                                    className="w-full px-5 py-3 bg-gray-50/50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800 rounded-2xl focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-sm font-bold text-gray-900 dark:text-slate-100 appearance-none"
                                 >
-                                    {p}
-                                </button>
-                            ))}
+                                    <option value="">Select a member...</option>
+                                    {members.map(m => (
+                                        <option key={m.id} value={m.id}>{m.full_name || m.email}</option>
+                                    ))}
+                                </select>
+                                <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                                <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest ml-1">Status</label>
+                                <div className="relative group">
+                                    <select
+                                        value={'pending'} // Defaulted to To Do (pending)
+                                        className="w-full px-5 py-3 bg-gray-50/50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800 rounded-2xl focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-900 dark:text-slate-100 appearance-none"
+                                    >
+                                        <option value="pending">To Do</option>
+                                        <option value="in_progress">Active</option>
+                                        <option value="completed">Done</option>
+                                    </select>
+                                    <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                                </div>
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest ml-1">Priority</label>
+                                <div className="relative group">
+                                    <select
+                                        value={priority}
+                                        onChange={(e) => setPriority(e.target.value)}
+                                        className="w-full px-5 py-3 bg-gray-50/50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800 rounded-2xl focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-900 dark:text-slate-100 appearance-none"
+                                    >
+                                        <option value="low">Low</option>
+                                        <option value="medium">Medium</option>
+                                        <option value="high">High</option>
+                                    </select>
+                                    <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                                <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest ml-1">Due Date</label>
+                                <input
+                                    type="date"
+                                    value={dueDate}
+                                    onChange={(e) => setDueDate(e.target.value)}
+                                    className="w-full px-5 py-3 bg-gray-50/50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800 rounded-2xl focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-900 dark:text-slate-100"
+                                />
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest ml-1">Due Time</label>
+                                <input
+                                    type="time"
+                                    value={dueTime}
+                                    onChange={(e) => setDueTime(e.target.value)}
+                                    className="w-full px-5 py-3 bg-gray-50/50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800 rounded-2xl focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-900 dark:text-slate-100"
+                                />
+                            </div>
+                        </div>
+
+
+                        <div className="grid grid-cols-1 gap-4">
+                            <div className="space-y-2">
+                                <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest ml-1">Project</label>
+                                <div className="relative group">
+                                    <select
+                                        required
+                                        value={projectId}
+                                        onChange={(e) => setProjectId(e.target.value)}
+                                        className="w-full px-5 py-3 bg-gray-50/50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800 rounded-2xl focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-xs font-bold text-gray-900 dark:text-slate-100 appearance-none"
+                                    >
+                                        <option value="">Select Project...</option>
+                                        {projects.map(p => (
+                                            <option key={p.id} value={p.id}>{p.name}</option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="space-y-2">
+                            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest ml-1">Description</label>
+                            <textarea
+                                value={description}
+                                onChange={(e) => setDescription(e.target.value)}
+                                className="w-full px-5 py-3 bg-gray-50/50 dark:bg-slate-900/50 border border-gray-100 dark:border-slate-800 rounded-2xl focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#6366f1]/10 focus:border-[#6366f1] outline-none transition-all text-[13px] font-bold text-gray-600 dark:text-slate-400 h-20 resize-none placeholder:font-medium"
+                                placeholder="Details regarding the initiative..."
+                            />
                         </div>
                     </div>
-
-                    <div className="flex gap-3 pt-4 border-t border-gray-50 dark:border-slate-800/50">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="flex-1 px-4 py-2.5 border border-gray-200 dark:border-slate-800 text-[10px] font-black text-gray-400 dark:text-slate-500 rounded-xl hover:bg-gray-100 dark:hover:bg-slate-900 transition-all uppercase tracking-widest"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={loading || !projectId}
-                            className="flex-1 px-4 py-2.5 bg-[#6366f1] text-white text-[10px] font-black rounded-xl hover:bg-[#5558e3] disabled:opacity-50 transition-all shadow-lg shadow-[#6366f1]/20 active:scale-95 uppercase tracking-widest"
-                        >
-                            {loading ? 'Creating...' : 'Create Task'}
-                        </button>
-                    </div>
-                </form>
+                </div>
             )}
         </Modal>
     )

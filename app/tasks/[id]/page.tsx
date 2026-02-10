@@ -1,10 +1,9 @@
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Edit, Trash2, Calendar, User, MessageSquare } from 'lucide-react'
+import { ArrowLeft, Calendar, User, Shield, Info, Clock, AlertCircle } from 'lucide-react'
 import { format } from 'date-fns'
-import TaskComments from '@/components/TaskComments'
-import DeleteTaskButton from '@/components/DeleteTaskButton'
+import TaskDetailActions from '@/components/tasks/TaskDetailActions'
 
 export default async function TaskDetailPage({
   params,
@@ -24,7 +23,7 @@ export default async function TaskDetailPage({
     .from('tasks')
     .select(`
       *,
-      projects:project_id (
+      project:project_id (
         id,
         name
       ),
@@ -48,138 +47,116 @@ export default async function TaskDetailPage({
 
   const getPriorityColor = (priority?: string) => {
     switch (priority) {
-      case 'high':
-        return 'bg-red-100 text-red-800'
-      case 'medium':
-        return 'bg-yellow-100 text-yellow-800'
-      case 'low':
-        return 'bg-blue-100 text-blue-800'
-      default:
-        return 'bg-gray-100 text-gray-800'
+      case 'high': return 'text-red-500 bg-red-50 dark:bg-red-500/10 border-red-100 dark:border-red-500/20'
+      case 'medium': return 'text-yellow-600 bg-yellow-50 dark:bg-yellow-500/10 border-yellow-100 dark:border-yellow-500/20'
+      case 'low': return 'text-blue-500 bg-blue-50 dark:bg-blue-500/10 border-blue-100 dark:border-blue-500/20'
+      default: return 'text-gray-400 bg-gray-50 dark:bg-slate-800 border-gray-100 dark:border-slate-800/50'
+    }
+  }
+
+  const getStatusIcon = (status: string) => {
+    switch (status) {
+      case 'completed': return <div className="p-2 bg-green-50 dark:bg-green-500/10 rounded-xl text-green-500"><Shield size={20} /></div>
+      case 'in_progress': return <div className="p-2 bg-yellow-50 dark:bg-yellow-500/10 rounded-xl text-yellow-600"><Clock size={20} /></div>
+      default: return <div className="p-2 bg-gray-50 dark:bg-slate-800 rounded-xl text-gray-400"><AlertCircle size={20} /></div>
     }
   }
 
   return (
-    <div className="px-4 py-6 sm:px-0">
-      <div className="mb-6">
-        <Link
-          href={task.project_id ? `/projects/${task.project_id}` : '/tasks'}
-          className="inline-flex items-center text-sm font-medium text-gray-500 hover:text-gray-700 mb-4"
-        >
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          Back
-        </Link>
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900">{task.title}</h1>
-            {task.projects && (
-              <Link
-                href={`/projects/${task.project_id}`}
-                className="mt-2 text-sm text-primary-600 hover:text-primary-700"
-              >
-                {task.projects.name}
-              </Link>
-            )}
-          </div>
-          <div className="flex space-x-3">
-            <Link
-              href={`/tasks/${params.id}/edit`}
-              className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
-            >
-              <Edit className="h-4 w-4 mr-2" />
-              Edit
-            </Link>
-            <DeleteTaskButton taskId={params.id} projectId={task.project_id} />
-          </div>
+    <div className="max-w-5xl mx-auto space-y-10 animate-in fade-in duration-500 pb-20">
+      {/* Header Area */}
+      <div className="flex flex-col gap-8">
+        <div className="flex items-center gap-4 text-[10px] font-black uppercase tracking-widest text-gray-400">
+          <Link href={task.project_id ? `/projects/${task.project_id}` : '/dashboard'} className="hover:text-[#6366f1] transition-colors flex items-center gap-1.5">
+            <ArrowLeft size={12} /> {task.project?.name || 'Dashboard'}
+          </Link>
+          <span className="text-gray-200">/</span>
+          <span className="text-gray-900 dark:text-slate-100">Task Detail</span>
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2">
-          <div className="bg-white shadow rounded-lg p-6 mb-6">
-            <h2 className="text-lg font-medium text-gray-900 mb-4">Description</h2>
-            <p className="text-sm text-gray-600 whitespace-pre-wrap">
-              {task.description || 'No description provided'}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-8 pb-4 border-b border-gray-100 dark:border-slate-800/50">
+          <div className="flex-1">
+            <div className="flex items-center gap-3 mb-4">
+              {getStatusIcon(task.status)}
+              <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">{task.status.replace('_', ' ')}</span>
+            </div>
+            <h1 className="text-[40px] font-black text-gray-900 dark:text-slate-50 tracking-tightest leading-none uppercase mb-2">
+              {task.title}
+            </h1>
+            <p className="text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-[0.2em] italic">
+              Assignment ID: {task.id.substring(0, 8).toUpperCase()}
             </p>
           </div>
 
-          <div className="bg-white shadow rounded-lg p-6">
-            <div className="flex items-center mb-4">
-              <MessageSquare className="h-5 w-5 mr-2 text-gray-400" />
-              <h2 className="text-lg font-medium text-gray-900">Comments</h2>
+          <TaskDetailActions task={task} />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
+        {/* Main Content */}
+        <div className="lg:col-span-2 space-y-10">
+          <section className="bg-white dark:bg-slate-900/40 p-10 rounded-[40px] border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl">
+            <div className="flex items-center gap-2 mb-6">
+              <Info size={16} className="text-[#6366f1]" />
+              <h2 className="text-[14px] font-black text-gray-900 dark:text-slate-50 uppercase tracking-widest leading-none">Objective & Context</h2>
             </div>
-            <TaskComments taskId={params.id} userId={user.id} />
-          </div>
+            <div className="text-[15px] text-gray-600 dark:text-slate-400 leading-relaxed font-medium whitespace-pre-wrap italic">
+              {task.description || 'No detailed context provided for this objective.'}
+            </div>
+          </section>
         </div>
 
+        {/* Sidebar Details */}
         <div className="space-y-6">
-          <div className="bg-white shadow rounded-lg p-6">
-            <h3 className="text-lg font-medium text-gray-900 mb-4">Task Details</h3>
-            <dl className="space-y-4">
-              <div>
-                <dt className="text-sm font-medium text-gray-500">Status</dt>
-                <dd className="mt-1">
-                  <span
-                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${task.status === 'completed'
-                      ? 'bg-green-100 text-green-800'
-                      : task.status === 'in_progress'
-                        ? 'bg-yellow-100 text-yellow-800'
-                        : 'bg-gray-100 text-gray-800'
-                      }`}
-                  >
-                    {task.status.replace('_', ' ')}
-                  </span>
-                </dd>
+          <div className="bg-white dark:bg-slate-900/40 p-8 rounded-[40px] border border-gray-100 dark:border-slate-800/50 shadow-sm backdrop-blur-xl">
+            <h3 className="text-[12px] font-black text-gray-900 dark:text-slate-50 mb-8 uppercase tracking-widest border-b border-gray-50 dark:border-slate-800/50 pb-4">Metadata</h3>
+
+            <div className="space-y-8">
+              <div className="flex justify-between items-center">
+                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Priority</span>
+                <span className={`px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border ${getPriorityColor(task.priority)}`}>
+                  {task.priority || 'standard'}
+                </span>
               </div>
-              <div>
-                <dt className="text-sm font-medium text-gray-500">Priority</dt>
-                <dd className="mt-1">
-                  <span
-                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getPriorityColor(
-                      task.priority
-                    )}`}
-                  >
-                    {task.priority || 'Not set'}
+
+              <div className="flex justify-between items-center">
+                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Assignee</span>
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center text-[10px] text-[#6366f1] font-black">
+                    {task.assignee?.full_name?.[0] || 'U'}
+                  </div>
+                  <span className="text-[11px] font-black text-gray-900 dark:text-slate-200">
+                    {task.assignee?.full_name || 'Unassigned'}
                   </span>
-                </dd>
-              </div>
-              {task.due_date && (
-                <div>
-                  <dt className="text-sm font-medium text-gray-500 flex items-center">
-                    <Calendar className="h-4 w-4 mr-1" />
-                    Due Date
-                  </dt>
-                  <dd className="mt-1 text-sm text-gray-900">
-                    {format(new Date(task.due_date), 'MMM dd, yyyy')}
-                  </dd>
                 </div>
-              )}
-              <div>
-                <dt className="text-sm font-medium text-gray-500 flex items-center">
-                  <User className="h-4 w-4 mr-1" />
-                  Assigned To
-                </dt>
-                <dd className="mt-1 text-sm text-gray-900">
-                  {task.assignee?.full_name || task.assignee?.email || 'Unassigned'}
-                </dd>
               </div>
-              <div>
-                <dt className="text-sm font-medium text-gray-500">Created By</dt>
-                <dd className="mt-1 text-sm text-gray-900">
-                  {task.creator?.full_name || task.creator?.email || 'Unknown'}
-                </dd>
+
+              <div className="flex justify-between items-center">
+                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Deadline</span>
+                <div className="flex items-center gap-2 text-gray-900 dark:text-slate-200">
+                  <Calendar size={14} className="text-gray-400" />
+                  <span className="text-[11px] font-black">
+                    {task.due_date ? format(new Date(task.due_date), 'MMM dd, yyyy') : 'No Deadline'}
+                  </span>
+                </div>
               </div>
-              <div>
-                <dt className="text-sm font-medium text-gray-500">Created</dt>
-                <dd className="mt-1 text-sm text-gray-900">
-                  {format(new Date(task.created_at), 'MMM dd, yyyy')}
-                </dd>
+
+              <div className="border-t border-gray-50 dark:border-slate-800/50 pt-6">
+                <div className="flex justify-between items-center mb-4">
+                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Created By</span>
+                  <span className="text-[10px] font-black text-gray-600 dark:text-slate-400">{task.creator?.full_name || 'System'}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Logged On</span>
+                  <span className="text-[10px] font-black text-gray-600 dark:text-slate-400 uppercase tracking-widest">
+                    {format(new Date(task.created_at), 'MMM dd, yyyy')}
+                  </span>
+                </div>
               </div>
-            </dl>
+            </div>
           </div>
         </div>
       </div>
     </div>
   )
 }
-

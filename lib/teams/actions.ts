@@ -3,7 +3,14 @@
 import { createServerSupabaseClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 
-export async function createTeam(name: string, description: string, projectId?: string, invitations?: string[]) {
+export async function createTeam(
+    name: string,
+    description: string,
+    projectId?: string,
+    leadId?: string,
+    memberUserIds?: string[],
+    invitationEmails?: string[]
+) {
     const supabase = await createServerSupabaseClient()
     const { data: { user } } = await supabase.auth.getUser()
 
@@ -15,12 +22,49 @@ export async function createTeam(name: string, description: string, projectId?: 
         .insert({
             name,
             description,
-            owner_id: user.id
+            owner_id: user.id,
+            project_id: projectId
         })
         .select()
         .single()
 
     if (error) throw error
+
+    // Create team members list
+    const teamMembers = []
+
+    // 1. Add owner (handled by DB trigger usually, but let's be explicit if needed or let trigger handle it)
+    // The teams_schema.sql has a trigger handle_team_creation that adds owner as member.
+
+    // 2. Add lead if provided
+    if (leadId && leadId !== user.id) {
+        teamMembers.push({
+            team_id: team.id,
+            user_id: leadId,
+            role: 'admin' as const // Lead is admin by default
+        })
+    }
+
+    // 3. Add members if provided
+    if (memberUserIds && memberUserIds.length > 0) {
+        memberUserIds.forEach(userId => {
+            if (userId !== user.id && userId !== leadId) {
+                teamMembers.push({
+                    team_id: team.id,
+                    user_id: userId,
+                    role: 'member' as const
+                })
+            }
+        })
+    }
+
+    if (teamMembers.length > 0) {
+        const { error: memberError } = await supabase
+            .from('team_members')
+            .insert(teamMembers)
+
+        if (memberError) console.error('Error adding team members:', memberError)
+    }
 
     // Link to project if provided
     if (projectId) {
@@ -32,8 +76,8 @@ export async function createTeam(name: string, description: string, projectId?: 
     }
 
     // Send invitations if provided
-    if (invitations && invitations.length > 0) {
-        const inviteData = invitations.map(email => ({
+    if (invitationEmails && invitationEmails.length > 0) {
+        const inviteData = invitationEmails.map(email => ({
             team_id: team.id,
             email: email.trim(),
             role: 'member' as const,
@@ -45,7 +89,10 @@ export async function createTeam(name: string, description: string, projectId?: 
 
     revalidatePath('/teams')
     revalidatePath('/dashboard')
-    if (projectId) revalidatePath(`/projects/${projectId}`)
+    if (projectId) {
+        revalidatePath(`/projects/${projectId}`)
+        revalidatePath(`/projects/${projectId}/teams`)
+    }
 
     return team
 }
@@ -115,6 +162,37 @@ export async function inviteMember(teamId: string, email: string, role: 'admin' 
     if (error) throw error
 
     // Note: In a real production app, you would send an email here.
+    revalidatePath(`/teams/${teamId}`)
+}
+
+export async function addTeamMember(teamId: string, userId: string, role: 'admin' | 'member' = 'member') {
+    const supabase = await createServerSupabaseClient()
+    const { data: { user: currentUser } } = await supabase.auth.getUser()
+
+    if (!currentUser) throw new Error('Unauthorized')
+
+    // Check permissions on the team
+    const { data: membership } = await supabase
+        .from('team_members')
+        .select('role')
+        .eq('team_id', teamId)
+        .eq('user_id', currentUser.id)
+        .single()
+
+    if (!membership || !['owner', 'admin'].includes(membership.role)) {
+        throw new Error('Unauthorized assignment')
+    }
+
+    const { error } = await supabase
+        .from('team_members')
+        .insert({
+            team_id: teamId,
+            user_id: userId,
+            role
+        })
+
+    if (error) throw error
+
     revalidatePath(`/teams/${teamId}`)
 }
 

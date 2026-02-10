@@ -65,7 +65,7 @@ export default function TaskList({ tasks, projectId }: TaskListProps) {
         <Link
           key={task.id}
           href={`/tasks/${task.id}`}
-          className="block bg-gray-50 dark:bg-slate-900/50 hover:bg-gray-100 dark:hover:bg-slate-800/50 rounded-2xl p-5 transition-all border border-gray-100 dark:border-slate-800/50 shadow-sm"
+          className="w-full text-left block bg-gray-50 dark:bg-slate-900/50 hover:bg-gray-100 dark:hover:bg-slate-800/50 rounded-2xl p-5 transition-all border border-gray-100 dark:border-slate-800/50 shadow-sm"
         >
           <div className="flex items-start justify-between">
             <div className="flex items-start space-x-4 flex-1">
@@ -112,4 +112,3 @@ export default function TaskList({ tasks, projectId }: TaskListProps) {
     </div>
   )
 }
-

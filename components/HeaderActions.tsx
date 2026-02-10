@@ -1,12 +1,15 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { Plus, Bell, CheckCircle2, Layout, Calendar, Clock, AlertCircle, Users, Sun, Moon } from 'lucide-react'
+import { Plus, Bell, CheckCircle2, Layout, Calendar, Clock, AlertCircle, Users, Sun, Moon, UserPlus } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import CreateTaskModal from './projects/CreateTaskModal'
+import InviteMemberModal from './InviteMemberModal'
 import { supabase } from '@/lib/supabase/client'
 import { format } from 'date-fns'
 import Link from 'next/link'
+import { respondToPlatformInvitation } from '@/lib/users/actions'
+import { useRouter } from 'next/navigation'
 
 interface HeaderActionsProps {
     currentUser: any
@@ -16,6 +19,9 @@ export default function HeaderActions({ currentUser }: HeaderActionsProps) {
     const [isCreateOpen, setIsCreateOpen] = useState(false)
     const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
     const [isTaskModalOpen, setIsTaskModalOpen] = useState(false)
+    const [isMemberModalOpen, setIsMemberModalOpen] = useState(false)
+    const [processingId, setProcessingId] = useState<string | null>(null)
+    const router = useRouter()
     const [notifications, setNotifications] = useState<any[]>([])
     const [unreadCount, setUnreadCount] = useState(0)
     const [mounted, setMounted] = useState(false)
@@ -81,12 +87,43 @@ export default function HeaderActions({ currentUser }: HeaderActionsProps) {
         }
     }
 
+    const markAllAsRead = async () => {
+        if (!currentUser?.id) return
+        await supabase
+            .from('notifications')
+            .update({ read: true })
+            .eq('user_id', currentUser.id)
+            .eq('read', false)
+        fetchNotifications()
+    }
+
     const markAsRead = async (id: string) => {
         await supabase
             .from('notifications')
             .update({ read: true })
             .eq('id', id)
         fetchNotifications()
+    }
+
+    const handleNotificationClick = async (n: any) => {
+        const isInvitation = ['workspace_invite', 'project_invite', 'invite'].includes(n.type)
+        if (!n.read && !isInvitation) await markAsRead(n.id)
+        setIsNotificationsOpen(false)
+        router.push('/inbox')
+    }
+
+    const handleInvitation = async (notificationId: string, projectId: string | undefined, accept: boolean) => {
+        if (!projectId) return
+        setProcessingId(notificationId)
+        try {
+            await respondToPlatformInvitation(projectId, accept)
+            fetchNotifications()
+            router.refresh()
+        } catch (error) {
+            console.error('Failed to respond to invitation:', error)
+        } finally {
+            setProcessingId(null)
+        }
     }
 
     if (!currentUser) return null
@@ -118,30 +155,65 @@ export default function HeaderActions({ currentUser }: HeaderActionsProps) {
                     <div className="absolute right-0 mt-3 w-80 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-gray-100 dark:border-slate-800 overflow-hidden z-[100] animate-in fade-in slide-in-from-top-2 duration-200">
                         <div className="p-5 border-b border-gray-50 dark:border-slate-800/50 flex items-center justify-between">
                             <h3 className="text-[11px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest">Notifications</h3>
-                            <span className="text-[10px] font-black text-[#6366f1] bg-[#f3f4ff] dark:bg-indigo-500/10 px-2 py-0.5 rounded-lg tracking-wider">{unreadCount} NEW</span>
+                            <div className="flex items-center gap-3">
+                                {unreadCount > 0 && (
+                                    <button
+                                        onClick={markAllAsRead}
+                                        className="text-[9px] font-black text-[#6366f1] hover:underline uppercase tracking-wider"
+                                    >
+                                        Clear
+                                    </button>
+                                )}
+                                <span className="text-[10px] font-black text-[#6366f1] bg-[#f3f4ff] dark:bg-indigo-500/10 px-2 py-0.5 rounded-lg tracking-wider">{unreadCount}</span>
+                            </div>
                         </div>
                         <div className="max-h-80 overflow-y-auto">
                             {notifications.length > 0 ? (
                                 notifications.map((n) => (
-                                    <button
+                                    <div
                                         key={n.id}
-                                        onClick={() => markAsRead(n.id)}
-                                        className={`w-full p-4 text-left flex gap-3 transition-all border-b border-gray-50 dark:border-slate-800 last:border-none ${!n.read ? 'bg-indigo-50/30 dark:bg-indigo-500/5' : 'hover:bg-gray-50 dark:hover:bg-slate-800/50'}`}
+                                        className={`w-full p-4 text-left border-b border-gray-50 dark:border-slate-800 last:border-none ${!n.read ? 'bg-indigo-50/30 dark:bg-indigo-500/5' : 'hover:bg-gray-50 dark:hover:bg-slate-800/50'}`}
                                     >
-                                        <div className={`w-8 h-8 rounded-lg flex-shrink-0 flex items-center justify-center ${n.type === 'task' ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-500' :
-                                            n.type === 'message' ? 'bg-blue-50 dark:bg-blue-500/10 text-blue-500' :
-                                                'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-500'
-                                            }`}>
-                                            {n.type === 'task' ? <Clock size={16} /> : <AlertCircle size={16} />}
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <p className={`text-xs mb-0.5 ${!n.read ? 'font-bold text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400'}`}>{n.title || n.message}</p>
-                                            <p className="text-[11px] text-gray-400 line-clamp-2 leading-relaxed">{n.content || n.message}</p>
-                                        </div>
-                                        {!n.read && (
-                                            <div className="w-1.5 h-1.5 rounded-full bg-[#6366f1] mt-1.5 flex-shrink-0"></div>
+                                        <button
+                                            onClick={() => handleNotificationClick(n)}
+                                            className="w-full flex gap-3 text-left group"
+                                        >
+                                            <div className={`w-8 h-8 rounded-lg flex-shrink-0 flex items-center justify-center ${n.type === 'task' || n.type === 'task_assignment' ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-500' :
+                                                n.type === 'workspace_invite' || n.type === 'invite' || n.type === 'project_invite' ? 'bg-green-50 dark:bg-green-500/10 text-green-500' :
+                                                    'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-500'
+                                                }`}>
+                                                {n.type === 'task' || n.type === 'task_assignment' ? <Clock size={16} /> :
+                                                    n.type === 'workspace_invite' || n.type === 'invite' || n.type === 'project_invite' ? <UserPlus size={16} /> :
+                                                        <AlertCircle size={16} />}
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <p className={`text-xs mb-0.5 group-hover:text-[#6366f1] transition-colors ${!n.read ? 'font-bold text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400'}`}>{n.title || n.message}</p>
+                                                <p className="text-[10px] text-gray-400 dark:text-slate-500 line-clamp-1 italic">{format(new Date(n.created_at), 'MMM dd, HH:mm')}</p>
+                                            </div>
+                                            {!n.read && (
+                                                <div className="w-1.5 h-1.5 rounded-full bg-[#6366f1] mt-1.5 flex-shrink-0"></div>
+                                            )}
+                                        </button>
+
+                                        {(n.type === 'workspace_invite' || n.type === 'invite' || n.type === 'project_invite') && !n.read && (
+                                            <div className="flex items-center gap-2 mt-3 pl-11">
+                                                <button
+                                                    disabled={!!processingId}
+                                                    onClick={() => handleInvitation(n.id, n.related_id, true)}
+                                                    className="px-3 py-1.5 bg-[#6366f1] text-white rounded-lg text-[9px] font-black uppercase tracking-widest hover:bg-[#5558e3] transition-all disabled:opacity-50"
+                                                >
+                                                    {processingId === n.id ? '...' : 'Accept'}
+                                                </button>
+                                                <button
+                                                    disabled={!!processingId}
+                                                    onClick={() => handleInvitation(n.id, n.related_id, false)}
+                                                    className="px-3 py-1.5 bg-gray-50 dark:bg-slate-800 text-gray-400 rounded-lg text-[9px] font-black uppercase tracking-widest hover:bg-red-50 hover:text-red-500 transition-all disabled:opacity-50"
+                                                >
+                                                    Decline
+                                                </button>
+                                            </div>
                                         )}
-                                    </button>
+                                    </div>
                                 ))
                             ) : (
                                 <div className="p-10 text-center flex flex-col items-center">
@@ -150,7 +222,7 @@ export default function HeaderActions({ currentUser }: HeaderActionsProps) {
                                 </div>
                             )}
                         </div>
-                        <Link href="/notifications" className="block text-center p-3 text-[10px] font-bold text-[#6366f1] hover:bg-gray-50 dark:hover:bg-slate-800 transition-all uppercase tracking-widest border-t border-gray-50 dark:border-slate-800">
+                        <Link href="/inbox" className="block text-center p-3 text-[10px] font-bold text-[#6366f1] hover:bg-gray-50 dark:hover:bg-slate-800 transition-all uppercase tracking-widest border-t border-gray-50 dark:border-slate-800">
                             See All
                         </Link>
                     </div>
@@ -193,6 +265,16 @@ export default function HeaderActions({ currentUser }: HeaderActionsProps) {
                             <Users size={16} className="text-blue-500" />
                             New Team
                         </Link>
+                        <button
+                            onClick={() => {
+                                setIsMemberModalOpen(true)
+                                setIsCreateOpen(false)
+                            }}
+                            className="w-full h-11 flex items-center gap-3 px-4 text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-purple-50 dark:hover:bg-purple-500/10 hover:text-purple-600 transition-all border-t border-gray-50 dark:border-slate-800"
+                        >
+                            <UserPlus size={16} className="text-purple-500" />
+                            New Member
+                        </button>
                     </div>
                 )}
             </div>
@@ -200,6 +282,11 @@ export default function HeaderActions({ currentUser }: HeaderActionsProps) {
             <CreateTaskModal
                 isOpen={isTaskModalOpen}
                 onClose={() => setIsTaskModalOpen(false)}
+            />
+
+            <InviteMemberModal
+                isOpen={isMemberModalOpen}
+                onClose={() => setIsMemberModalOpen(false)}
             />
         </div>
     )
